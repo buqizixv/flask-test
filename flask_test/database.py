@@ -1,8 +1,9 @@
 from sqlalchemy.ext.compiler import compiles
+from sqlalchemy.orm import close_all_sessions
 from sqlalchemy.sql.expression import Executable, ClauseElement
 
 
-class DatabaseSetup(object):
+class DatabaseSetup:
     def delete_tables(self, db):
         tables = reversed(db.metadata.sorted_tables)
         for table in tables:
@@ -34,5 +35,5 @@ class DatabaseSetup(object):
             db.session.remove()
             if obj.teardown_delete_data:
                 self.delete_tables(db)
-            db.session.close_all()
+            close_all_sessions()
             db.engine.dispose()

@@ -1,10 +1,10 @@
 from contextlib import contextmanager
+from functools import cached_property
+from unittest import mock
 
 from flask import json, url_for
-from flask.ext.login import user_unauthorized
-from flexmock import flexmock
+from flask_login import user_unauthorized
 
-from werkzeug import cached_property
 from .view import ViewSetup
 from .database import DatabaseSetup
 
@@ -13,7 +13,7 @@ class ContextVariableDoesNotExist(Exception):
     pass
 
 
-class ApplicationSetup(object):
+class ApplicationSetup:
     def setup(self, obj, app, *args, **kwargs):
         obj.app = app
         obj.app.response_class = _make_test_response(obj.app.response_class)
@@ -26,192 +26,8 @@ class ApplicationSetup(object):
         obj.app = None
 
 
-class TestCase(object):
-    """
-    Base TestCase, all your Flask test cases should inherit this class
-    """
-    teardown_delete_data = True
-    template = None
-    view = None
-    url = None
-    setup_level = 'method'
-    setup_delegators = [ApplicationSetup(), ViewSetup(), DatabaseSetup()]
-
-    @property
-    def db(self):
-        return self.app.extensions['sqlalchemy'].db
-
-    @classmethod
-    def create_app(self):
-        """
-        Create your Flask app here
-        """
-        raise NotImplementedError
-
-    def after_create_app(self):
-        pass
-
-    @classmethod
-    def before_class_setup(cls):
-        """Simple template method that is invoked before setup_class is
-        called."""
-        pass
-
-    @classmethod
-    def after_class_setup(cls):
-        """Simple template method that is invoked after setup_class is
-        called."""
-        pass
-
-    @classmethod
-    def before_class_teardown(cls):
-        """Simple template method that is invoked before teardown_class is
-        called."""
-        pass
-
-    @classmethod
-    def after_class_teardown(cls):
-        """Simple template method that is invoked after teardown_class is
-        called."""
-        pass
-
-    def before_method_setup(self, method):
-        """Simple template method that is invoked before setup_method is
-        called."""
-        pass
-
-    def after_method_setup(self, method):
-        """Simple template method that is invoked after setup_method is
-        called."""
-        pass
-
-    def before_method_teardown(self, method):
-        """Simple template method that is invoked before teardown_method is
-        called."""
-        pass
-
-    def after_method_teardown(self, method):
-        """Simple template method that is invoked after teardown_method is
-        called."""
-        pass
-
-    @classmethod
-    def setup_class(cls):
-        """
-        Setup this test case when using class level setup
-        """
-        if cls.setup_level == 'class':
-            cls.before_class_setup()
-            app = cls.create_app()
-            for setup_delegator in cls.setup_delegators:
-                setup_delegator.setup(cls, app)
-            cls.after_class_setup()
-
-    @classmethod
-    def teardown_class(cls):
-        """
-        Teardown this test case when using class level setup
-        """
-        if cls.setup_level == 'class':
-            cls.before_class_teardown()
-            for setup_delegator in reversed(cls.setup_delegators):
-                setup_delegator.teardown(cls)
-            cls.after_class_teardown()
-
-    def setup_method(self, method):
-        """
-        Setup this test case when using method level setup
-        """
-        if self.setup_level == 'method':
-            self.before_method_setup(method)
-            app = self.create_app()
-            for setup_delegator in self.setup_delegators:
-                setup_delegator.setup(self, app)
-            self.after_method_setup(method)
-
-    def teardown_method(self, method):
-        """
-        Teardown this test case when using method level setup
-        """
-        if self.setup_level == 'method':
-            self.before_method_teardown(method)
-            for setup_delegator in reversed(self.setup_delegators):
-                setup_delegator.teardown(self)
-            self.after_method_teardown(method)
-
-    def create_or_get_user(self):
-        """
-        Create a user and save it to database.
-
-        :returns: the created user
-        """
-        pass
-
-    def login(self, user=None):
-        """
-        Log in the user returned by :meth:`create_user`.
-
-        :returns: the logged in user
-        """
-        if user is None:
-            user = self.create_or_get_user()
-        for client in (self.client, self.xhr_client):
-            with client.session_transaction() as s:
-                s['user_id'] = user.id
-        return user
-
-    def logout(self, user=None):
-        for client in (self.client, self.xhr_client):
-            with client.session_transaction() as s:
-                s['user_id'] = None
-
-    def requires_login(self):
-        return requires_login()
-
-    def get_page(self):
-        return self.client.get(url_for(self.view))
-
-    def _add_template(self, app, template, context):
-        self.templates.append((template, context))
-
-    def assert_template_used(self, name):
-        """
-        Checks if a given template is used in the request.
-
-        :param name: template name
-        """
-        for template, context in self.templates:
-            if template.name == name:
-                return True
-        raise AssertionError("template %s not used" % name)
-
-    def get_context_variable(self, name):
-        """
-        Returns a variable from the context passed to the template.
-
-        Raises a ContextVariableDoesNotExist exception if does
-        not exist in context.
-
-        :param name: name of variable
-        """
-        for template, context in self.templates:
-            if name in context:
-                return context[name]
-        raise ContextVariableDoesNotExist
-
-    def assert_context(self, name, value):
-        """
-        Checks if given name exists in the template context and equals the
-        given value.
-
-        :param name: name of context variable
-        :param value: value to check against
-        """
-
-        try:
-            assert self.get_context_variable(name) == value
-        except ContextVariableDoesNotExist:
-            self.fail("Context variable does not exist: %s" % name)
+class AssertionMixin:
+    """Helper assertions for inspecting Flask responses."""
 
     def assert_redirects(self, response, location):
         """
@@ -313,7 +129,203 @@ class TestCase(object):
             assert message == expected_message
 
 
-class JsonResponseMixin(object):
+class TemplateMixin:
+    """Helpers for capturing and asserting on rendered templates."""
+
+    def _add_template(self, app, template, context):
+        self.templates.append((template, context))
+
+    def assert_template_used(self, name):
+        """
+        Checks if a given template is used in the request.
+
+        :param name: template name
+        """
+        for template, context in self.templates:
+            if template.name == name:
+                return True
+        raise AssertionError("template %s not used" % name)
+
+    def get_context_variable(self, name):
+        """
+        Returns a variable from the context passed to the template.
+
+        Raises a ContextVariableDoesNotExist exception if does
+        not exist in context.
+
+        :param name: name of variable
+        """
+        for template, context in self.templates:
+            if name in context:
+                return context[name]
+        raise ContextVariableDoesNotExist
+
+    def assert_context(self, name, value):
+        """
+        Checks if given name exists in the template context and equals the
+        given value.
+
+        :param name: name of context variable
+        :param value: value to check against
+        """
+
+        try:
+            assert self.get_context_variable(name) == value
+        except ContextVariableDoesNotExist:
+            self.fail("Context variable does not exist: %s" % name)
+
+
+class AuthMixin:
+    """Helpers for authenticating the test client."""
+
+    def create_or_get_user(self):
+        """
+        Create a user and save it to database.
+
+        :returns: the created user
+        """
+        pass
+
+    def login(self, user=None):
+        """
+        Log in the user returned by :meth:`create_user`.
+
+        :returns: the logged in user
+        """
+        if user is None:
+            user = self.create_or_get_user()
+        for client in (self.client, self.xhr_client):
+            with client.session_transaction() as s:
+                s['user_id'] = user.id
+        return user
+
+    def logout(self, user=None):
+        for client in (self.client, self.xhr_client):
+            with client.session_transaction() as s:
+                s['user_id'] = None
+
+    def requires_login(self):
+        return requires_login()
+
+
+class TestCase(AssertionMixin, AuthMixin, TemplateMixin):
+    """
+    Base TestCase, all your Flask test cases should inherit this class
+    """
+    teardown_delete_data = True
+    template = None
+    view = None
+    url = None
+    setup_level = 'method'
+    setup_delegators = [ApplicationSetup(), ViewSetup(), DatabaseSetup()]
+
+    @property
+    def db(self):
+        return self.app.extensions['sqlalchemy'].db
+
+    @classmethod
+    def create_app(cls):
+        """
+        Create your Flask app here
+        """
+        raise NotImplementedError
+
+    def after_create_app(self):
+        pass
+
+    @classmethod
+    def before_class_setup(cls):
+        """Simple template method that is invoked before setup_class is
+        called."""
+        pass
+
+    @classmethod
+    def after_class_setup(cls):
+        """Simple template method that is invoked after setup_class is
+        called."""
+        pass
+
+    @classmethod
+    def before_class_teardown(cls):
+        """Simple template method that is invoked before teardown_class is
+        called."""
+        pass
+
+    @classmethod
+    def after_class_teardown(cls):
+        """Simple template method that is invoked after teardown_class is
+        called."""
+        pass
+
+    def before_method_setup(self, method):
+        """Simple template method that is invoked before setup_method is
+        called."""
+        pass
+
+    def after_method_setup(self, method):
+        """Simple template method that is invoked after setup_method is
+        called."""
+        pass
+
+    def before_method_teardown(self, method):
+        """Simple template method that is invoked before teardown_method is
+        called."""
+        pass
+
+    def after_method_teardown(self, method):
+        """Simple template method that is invoked after teardown_method is
+        called."""
+        pass
+
+    @classmethod
+    def setup_class(cls):
+        """
+        Setup this test case when using class level setup
+        """
+        if cls.setup_level == 'class':
+            cls.before_class_setup()
+            app = cls.create_app()
+            for setup_delegator in cls.setup_delegators:
+                setup_delegator.setup(cls, app)
+            cls.after_class_setup()
+
+    @classmethod
+    def teardown_class(cls):
+        """
+        Teardown this test case when using class level setup
+        """
+        if cls.setup_level == 'class':
+            cls.before_class_teardown()
+            for setup_delegator in reversed(cls.setup_delegators):
+                setup_delegator.teardown(cls)
+            cls.after_class_teardown()
+
+    def setup_method(self, method):
+        """
+        Setup this test case when using method level setup
+        """
+        if self.setup_level == 'method':
+            self.before_method_setup(method)
+            app = self.create_app()
+            for setup_delegator in self.setup_delegators:
+                setup_delegator.setup(self, app)
+            self.after_method_setup(method)
+
+    def teardown_method(self, method):
+        """
+        Teardown this test case when using method level setup
+        """
+        if self.setup_level == 'method':
+            self.before_method_teardown(method)
+            for setup_delegator in reversed(self.setup_delegators):
+                setup_delegator.teardown(self)
+            self.after_method_teardown(method)
+
+    def get_page(self):
+        return self.client.get(url_for(self.view))
+
+
+class JsonResponseMixin:
     """
     Mixin with testing helper methods
     """
@@ -351,5 +363,6 @@ def requires_login():
 
 @contextmanager
 def validates_form(form):
-    flexmock(form).should_receive('validate').once()
-    yield
+    with mock.patch.object(form, 'validate') as validate:
+        yield
+        validate.assert_called_once()

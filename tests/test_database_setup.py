@@ -1,6 +1,6 @@
 from flask import Flask
 from flask_test import TestCase
-from flask.ext.sqlalchemy import SQLAlchemy
+from flask_sqlalchemy import SQLAlchemy
 
 
 class DatabaseSetupTestCase(TestCase):
