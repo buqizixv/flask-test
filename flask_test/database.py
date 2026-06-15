@@ -1,8 +1,12 @@
+"""Database setup/teardown helpers."""
+
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.sql.expression import Executable, ClauseElement
 
 
-class DatabaseSetup(object):
+class DatabaseSetup:
+    """Setup delegator that handles SQLAlchemy database cleanup."""
+
     def delete_tables(self, db):
         tables = reversed(db.metadata.sorted_tables)
         for table in tables:
@@ -34,5 +38,11 @@ class DatabaseSetup(object):
             db.session.remove()
             if obj.teardown_delete_data:
                 self.delete_tables(db)
-            db.session.close_all()
+            # SQLAlchemy < 2.0 exposes close_all() on the session;
+            # SQLAlchemy >= 2.0 requires the standalone function.
+            if hasattr(db.session, 'close_all'):
+                db.session.close_all()
+            else:
+                from sqlalchemy.orm import close_all_sessions
+                close_all_sessions()
             db.engine.dispose()

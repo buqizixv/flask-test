@@ -1,5 +1,5 @@
 from flask import abort, Flask, jsonify, Response, request
-from flask.ext.login import login_required
+from flask_login import login_required
 from flask.views import MethodView
 from flask_test import TestCase
 

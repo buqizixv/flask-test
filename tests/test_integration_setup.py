@@ -3,10 +3,10 @@ from flask_test import TestCase
 from tests import TagAPI
 
 
-class User():
+class User:
     id = 1
-    email = u'someone@example.com'
-    password = u'someone'
+    email = 'someone@example.com'
+    password = 'someone'
 
 
 class TestIntegrationSetup(TestCase):

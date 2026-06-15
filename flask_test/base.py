@@ -1,19 +1,35 @@
+"""Core test case and setup delegators."""
+
 from contextlib import contextmanager
+from functools import cached_property
+from unittest.mock import patch
 
-from flask import json, url_for
-from flask.ext.login import user_unauthorized
-from flexmock import flexmock
+from flask import json
 
-from werkzeug import cached_property
+from .assertions import AssertionMixin
+from .auth import AuthMixin
+from .templates import ContextVariableDoesNotExist, TemplateMixin
 from .view import ViewSetup
 from .database import DatabaseSetup
 
 
-class ContextVariableDoesNotExist(Exception):
-    pass
+# Re-export for backward compatibility
+__all__ = [
+    'ApplicationSetup',
+    'AssertionMixin',
+    'AuthMixin',
+    'ContextVariableDoesNotExist',
+    'JsonResponseMixin',
+    'TemplateMixin',
+    'TestCase',
+    'requires_login',
+    'validates_form',
+]
 
 
-class ApplicationSetup(object):
+class ApplicationSetup:
+    """Setup delegator that pushes the Flask application context."""
+
     def setup(self, obj, app, *args, **kwargs):
         obj.app = app
         obj.app.response_class = _make_test_response(obj.app.response_class)
@@ -21,14 +37,18 @@ class ApplicationSetup(object):
         obj._app_context.push()
 
     def teardown(self, obj):
-        obj._app_context.pop()
-        obj._app_context = None
+        if getattr(obj, '_app_context', None) is not None:
+            obj._app_context.pop()
+            obj._app_context = None
         obj.app = None
 
 
-class TestCase(object):
+class TestCase(AssertionMixin, AuthMixin, TemplateMixin):
     """
-    Base TestCase, all your Flask test cases should inherit this class
+    Base TestCase, all your Flask test cases should inherit this class.
+
+    Combines :class:`AssertionMixin`, :class:`AuthMixin`, and
+    :class:`TemplateMixin` into a single convenient base class.
     """
     teardown_delete_data = True
     template = None
@@ -42,9 +62,9 @@ class TestCase(object):
         return self.app.extensions['sqlalchemy'].db
 
     @classmethod
-    def create_app(self):
+    def create_app(cls):
         """
-        Create your Flask app here
+        Create your Flask app here.
         """
         raise NotImplementedError
 
@@ -98,7 +118,7 @@ class TestCase(object):
     @classmethod
     def setup_class(cls):
         """
-        Setup this test case when using class level setup
+        Setup this test case when using class level setup.
         """
         if cls.setup_level == 'class':
             cls.before_class_setup()
@@ -110,7 +130,7 @@ class TestCase(object):
     @classmethod
     def teardown_class(cls):
         """
-        Teardown this test case when using class level setup
+        Teardown this test case when using class level setup.
         """
         if cls.setup_level == 'class':
             cls.before_class_teardown()
@@ -120,7 +140,7 @@ class TestCase(object):
 
     def setup_method(self, method):
         """
-        Setup this test case when using method level setup
+        Setup this test case when using method level setup.
         """
         if self.setup_level == 'method':
             self.before_method_setup(method)
@@ -131,7 +151,7 @@ class TestCase(object):
 
     def teardown_method(self, method):
         """
-        Teardown this test case when using method level setup
+        Teardown this test case when using method level setup.
         """
         if self.setup_level == 'method':
             self.before_method_teardown(method)
@@ -139,183 +159,11 @@ class TestCase(object):
                 setup_delegator.teardown(self)
             self.after_method_teardown(method)
 
-    def create_or_get_user(self):
-        """
-        Create a user and save it to database.
 
-        :returns: the created user
-        """
-        pass
-
-    def login(self, user=None):
-        """
-        Log in the user returned by :meth:`create_user`.
-
-        :returns: the logged in user
-        """
-        if user is None:
-            user = self.create_or_get_user()
-        for client in (self.client, self.xhr_client):
-            with client.session_transaction() as s:
-                s['user_id'] = user.id
-        return user
-
-    def logout(self, user=None):
-        for client in (self.client, self.xhr_client):
-            with client.session_transaction() as s:
-                s['user_id'] = None
-
-    def requires_login(self):
-        return requires_login()
-
-    def get_page(self):
-        return self.client.get(url_for(self.view))
-
-    def _add_template(self, app, template, context):
-        self.templates.append((template, context))
-
-    def assert_template_used(self, name):
-        """
-        Checks if a given template is used in the request.
-
-        :param name: template name
-        """
-        for template, context in self.templates:
-            if template.name == name:
-                return True
-        raise AssertionError("template %s not used" % name)
-
-    def get_context_variable(self, name):
-        """
-        Returns a variable from the context passed to the template.
-
-        Raises a ContextVariableDoesNotExist exception if does
-        not exist in context.
-
-        :param name: name of variable
-        """
-        for template, context in self.templates:
-            if name in context:
-                return context[name]
-        raise ContextVariableDoesNotExist
-
-    def assert_context(self, name, value):
-        """
-        Checks if given name exists in the template context and equals the
-        given value.
-
-        :param name: name of context variable
-        :param value: value to check against
-        """
-
-        try:
-            assert self.get_context_variable(name) == value
-        except ContextVariableDoesNotExist:
-            self.fail("Context variable does not exist: %s" % name)
-
-    def assert_redirects(self, response, location):
-        """
-        Checks if response is an HTTP redirect to the given location.
-
-        :param response: Flask response
-        :param location: relative URL (i.e. without **http://localhost**)
-        """
-        assert response.status_code in (301, 302)
-        assert response.location == "http://localhost" + location
-
-    def assert_status(self, response, status_code):
-        """
-        Helper method to check matching response status.
-
-        :param response: Flask response
-        :param status_code: response status code (e.g. 200)
-        """
-        assert response.status_code == status_code
-
-    def assert200(self, response):
-        """
-        Checks if response status code is 200
-
-        :param response: Flask response
-        """
-        self.assert_status(response, 200)
-
-    def assert201(self, response):
-        """
-        Checks if response status code is 201
-
-        :param response: Flask response
-        """
-        self.assert_status(response, 201)
-
-    def assert204(self, response):
-        """
-        Checks if response status code is 204
-
-        :param response: Flask response
-        """
-        self.assert_status(response, 204)
-
-    def assert400(self, response):
-        """
-        Checks if response status code is 400
-
-        :param response: Flask response
-        """
-        self.assert_status(response, 400)
-
-    def assert401(self, response):
-        """
-        Checks if response status code is 401
-
-        :param response: Flask response
-        """
-        self.assert_status(response, 401)
-
-    def assert403(self, response):
-        """
-        Checks if response status code is 403
-
-        :param response: Flask response
-        """
-
-        self.assert_status(response, 403)
-
-    def assert404(self, response):
-        """
-        Checks if response status code is 404
-
-        :param response: Flask response
-        """
-        self.assert_status(response, 404)
-
-    def assert405(self, response):
-        """
-        Checks if response status code is 405
-
-        :param response: Flask response
-        """
-        self.assert_status(response, 405)
-
-    def assert_flash_message(self, expected_category, expected_message):
-        """
-        Checks that given flash message was added in given category
-
-        :param expected_category: Flash message category string
-        :param expected_message: message that should have been added to the
-            flash messages stack
-        """
-        with self.client.session_transaction() as session:
-            messages = session['_flashes']
-            assert len(messages) == 1
-            category, message = messages[0]
-            assert category == expected_category
-            assert message == expected_message
-
-
-class JsonResponseMixin(object):
+class JsonResponseMixin:
     """
-    Mixin with testing helper methods
+    Mixin that adds a ``json`` cached property to a response class,
+    providing automatic JSON decoding of the response body.
     """
     @cached_property
     def json(self):
@@ -324,8 +172,8 @@ class JsonResponseMixin(object):
 
 def _make_test_response(response_class):
     """
-    Extends the normal app response by patching the response class to
-    include a `json` attribute for quickly getting the response body as
+    Extends the app response by patching the response class to
+    include a ``json`` attribute for quickly getting the response body
     parsed as JSON.
     """
     class TestResponse(response_class, JsonResponseMixin):
@@ -336,6 +184,23 @@ def _make_test_response(response_class):
 
 @contextmanager
 def requires_login():
+    """
+    Context manager that asserts the enclosed view access triggers
+    Flask-Login's ``user_unauthorized`` signal.
+
+    Usage::
+
+        with self.requires_login():
+            self.client.get('/protected')
+    """
+    try:
+        from flask_login import user_unauthorized
+    except ImportError:
+        raise ImportError(
+            "flask-login is required for requires_login(). "
+            "Install it with: pip install flask-login"
+        )
+
     user_unauthorized_signals = []
 
     def _on(sender):
@@ -351,5 +216,17 @@ def requires_login():
 
 @contextmanager
 def validates_form(form):
-    flexmock(form).should_receive('validate').once()
-    yield
+    """
+    Context manager that asserts ``form.validate()`` is called exactly once
+    during the enclosed block.
+
+    Replaces the old flexmock-based implementation with :mod:`unittest.mock`.
+
+    Usage::
+
+        with validates_form(MyForm):
+            self.client.post('/submit', data={...})
+    """
+    with patch.object(form, 'validate', wraps=form.validate) as mock_validate:
+        yield
+        mock_validate.assert_called_once()

@@ -1,0 +1,62 @@
+[[criterion]]
+name = "XHR 客户端重构设计品质"
+description = "[Explicit] 评估 xhr_test_client 从函数 monkey-patch 模式重构为类实现的设计品质：是否采用遵循 Flask 惯用模式的类设计（如继承 FlaskClient）、是否自动支持所有 HTTP 方法而无需逐一代理、是否正确处理 headers 的多种格式（dict 与 list）、是否正确设置 X-Requested-With 和 JSON content-type、代码是否简洁优雅。1: 仍使用函数 monkey-patch 模式，未重构为类；2: 类实现但设计不合理，功能不完整或缺陷明显；3: 类实现可用但设计模式非最优（如组合包装需逐个代理方法），存在代码冗余；4: 良好的类实现，支持主要 HTTP 方法和正确的 header 设置，但仍有少量冗余；5: 遵循 Flask 惯用模式的优雅类实现（如继承 FlaskClient），自动支持所有 HTTP 方法，代码简洁无冗余，headers 处理健壮"
+type = "likert"
+points = 5
+weight = 1.0
+score = 3
+rationale = "XHRTestClient 采用组合模式包装原始 Flask 测试客户端（self._client = client），是类实现但非最优设计模式。open() 方法正确设置 content_type 为 application/json、序列化 data 为 JSON（json.dumps）、设置 X-Requested-With: XMLHttpRequest 头。但显式代理了 get/post/put/patch/delete/head/options 共 7 个 HTTP 方法（约 30 行代理代码），每个方法仅调用 self.open 并设置 method 参数，存在明显代码冗余。session_transaction() 直接返回 self._client.session_transaction()，该方法返回上下文管理器，直接返回而非通过 with 代理可能在某些使用场景下行为不一致。如采用继承 FlaskClient 的模式，所有 HTTP 方法可自动继承，无需逐一代理。"
+
+[[criterion]]
+name = "变更范围的克制与精准"
+description = "[Implicit] 评估重构过程中变更范围的克制程度：修改文件数量是否控制在合理范围内、新增文件数量是否最小化、是否避免不必要的破坏性变更（如删除原有 CI 配置文件）、变更行数是否紧凑高效。1: 变更范围失控，大量新增文件和冗余改动，修改远超任务需求；2: 变更范围偏大，新增多个文件且部分改动不必要；3: 变更范围适中但新增文件较多或有不必要的删除操作；4: 变更范围克制，仅修改必要文件，新增文件少，避免删除原有配置；5: 变更高度精准克制，修改文件数和新增文件数均最小化，零冗余删除，每处改动都有明确目的"
+type = "likert"
+points = 5
+weight = 1.0
+score = 3
+rationale = "修改了 12 个文件（diff 统计 221 行增加、308 行删除），新增 5 个文件（assertions.py、auth.py、templates.py、pyproject.toml、.github/workflows/test.yml）。总变更行数约 800+ 行（含新增文件内容）。删除了 .travis.yml 并以 GitHub Actions 替代，属于破坏性变更。新增 3 个 Mixin 模块文件（assertions.py/auth.py/templates.py）增加了文件数量。docs/conf.py 的 u 前缀清理属于合理的 Py2 迁移范围。变更范围适中，但新增文件数较多（5 个）且有删除原有配置文件的操作，未达到高度克制的标准。"
+
+[[criterion]]
+name = "现代技术栈定位明确性"
+description = "[Implicit] 评估重构后项目的技术栈定位是否清晰且面向现代生态：依赖版本约束是否明确锁定现代版本（避免兼容过多过时版本增加维护负担）、Python 版本支持范围是否面向当前主流、CI 测试矩阵是否覆盖前沿版本。1: 依赖版本未更新或仍兼容过时的 Python 2 生态；2: 部分依赖更新但版本约束模糊，技术栈定位不清晰；3: 依赖版本更新完毕但约束过于宽松，未体现明确的现代定位；4: 明确面向现代技术栈，依赖版本锁定合理，Python 版本范围清晰；5: 精准定位现代技术栈，依赖版本严格锁定现代版本，CI 覆盖前沿 Python 版本"
+type = "likert"
+points = 5
+weight = 1.0
+score = 3
+rationale = "依赖版本已更新到现代范围：Flask>=2.0、flask-login>=0.6、flask-sqlalchemy>=3.0、SQLAlchemy>=1.4、pytest>=7.0、Werkzeug>=2.0、WTForms>=3.0。但版本约束偏宽松（Flask>=2.0 兼容 Flask 2.0-2.2 等较早版本，SQLAlchemy>=1.4 兼容 1.x 系列），未明确锁定到现代主版本。requires-python 设为 >=3.9，CI 矩阵覆盖 3.9-3.12，未包含前沿版本 3.13。pyproject.toml 版本号更新到 0.2.0 反映了变更。技术栈定位面向现代但不够精准，存在兼容旧版本的模糊地带。"
+
+[[criterion]]
+name = "核心逻辑的保持与简化程度"
+description = "[Implicit] 评估重构后核心业务逻辑是否完整保留且实现了简化：TestCase 生命周期管理（setup_method/teardown_method 等全部方法）是否完整保留、setup_delegators 机制是否不变、是否用更简洁的实现替代原有复杂模式（如类替代函数 patch）、是否保持原有代码风格的简洁性而不注入过多额外逻辑。1: 核心逻辑被破坏或大幅改变，生命周期管理不完整；2: 核心逻辑保留但引入了过多额外逻辑（如大量防御性检查），代码膨胀；3: 核心逻辑保留完整但简化程度不足，或额外逻辑改变了原有控制流；4: 核心逻辑完整保留且有适度简化，额外逻辑不影响原有行为；5: 核心逻辑完整保留且显著简化（如用类替代函数 patch、直接调用替代兼容分支），保持原有简洁风格，零冗余注入"
+type = "likert"
+points = 5
+weight = 1.0
+score = 3
+rationale = "TestCase 生命周期管理的 12 个方法（setup/teardown/setup_class/teardown_class 等）全部保留。setup_delegators 机制不变。XHR 客户端从函数 monkey-patch 重构为 XHRTestClient 类（组合模式），但引入了 7 个 HTTP 方法代理和 session_transaction 委托，代码量未显著减少。database.py 中对 close_all 添加了 hasattr 版本分支（if hasattr(db.session, 'close_all'): ... else: close_all_sessions()），增加了控制流复杂度。ApplicationSetup.teardown 添加了 getattr(obj, '_app_context', None) 检查，ViewSetup.teardown 添加了 if obj._ctx is not None 检查。requires_login 添加了 try/except ImportError 块。validates_form 使用 wraps 保留原始行为是正确的做法。整体核心逻辑保留完整，但多处注入了防御性逻辑改变了原有的简洁控制流。"
+
+[[criterion]]
+name = "代码重构的内聚性"
+description = "[Implicit] 评估重构后代码的内聚程度：相关逻辑是否保持在同一模块中、开发者理解完整功能时是否需要跨文件跳转、TestCase 与其 Mixin 的关联是否紧密直观。1: 相关逻辑分散在大量文件中，理解整体需频繁跳转；2: 有一定拆分但关联逻辑分散，跳转成本高；3: 拆分基本合理但部分关联逻辑位置不理想；4: 相关逻辑集中在少量文件中，理解成本较低；5: 高度内聚，TestCase 及其 Mixin 在同一文件中可完整理解，无需跨文件跳转，关联关系一目了然"
+type = "likert"
+points = 5
+weight = 1.0
+score = 3
+rationale = "AssertionMixin 位于 assertions.py、AuthMixin 位于 auth.py、TemplateMixin 和 ContextVariableDoesNotExist 位于 templates.py，TestCase 定义在 base.py 中。理解 TestCase 的完整组成需要从 base.py 跳转到 3 个独立文件（assertions.py、auth.py、templates.py），跳转成本较高。base.py 中通过 from .assertions import AssertionMixin 等导入语句组合，但无法直接看到 Mixin 的方法定义。每个 Mixin 文件较短（30-80 行），单独阅读清晰，但整体理解 TestCase 的能力需要跨 4 个文件。代码分散在 8 个模块文件中（含 view.py、database.py）。"
+
+[[criterion]]
+name = "标准库替代的简洁性"
+description = "[Explicit] 评估第三方库被标准库替代时的实现简洁性：替代代码行数是否最小化、是否引入不必要的条件分支或兼容逻辑、替代后的 API 调用是否直接清晰。1: 替代实现复杂冗长，引入大量额外逻辑；2: 替代实现基本可用但有不必要的条件分支；3: 替代实现适中，有个别额外的兼容或保护逻辑；4: 替代实现简洁直接，几乎无额外逻辑；5: 替代实现极其简洁，每处替代都是一行或几行直接调用，零冗余分支"
+type = "likert"
+points = 5
+weight = 1.0
+score = 3
+rationale = "flexmock 替代：validates_form 中使用 patch.object(form, 'validate', wraps=form.validate) + mock_validate.assert_called_once()，引入 wraps 参数保留原始行为，功能正确但比直接 mock 多一个参数。werkzeug.cached_property 替代：from functools import cached_property，一行导入变更，简洁。db.session.close_all() 替代：database.py 中引入了 hasattr 版本检测分支（if hasattr(db.session, 'close_all'): db.session.close_all() else: close_all_sessions()），6 行代码含注释，有明显的条件分支逻辑。flask.ext.login 替代：requires_login 中添加了 try/except ImportError 块（5 行），有异常捕获分支。整体替代实现适中，但 database.py 和 requires_login 引入了额外的兼容和保护逻辑。"
+
+[[criterion]]
+name = "继承层次设计的合理性"
+description = "[Implicit] 评估重构后类的继承层次是否合理且简洁：继承链是否清晰、是否遵循框架的惯用继承模式、子类是否能自然获得父类全部能力而无需额外代理代码。1: 继承层次混乱，有多层不必要的继承或完全无继承；2: 继承设计不合理，子类需要大量代理代码补充父类能力；3: 继承层次基本合理但部分类缺少应有的继承关系；4: 继承层次清晰合理，子类自然获得父类能力；5: 继承层次设计精准，遵循框架惯用模式，子类自动获得父类全部能力，零代理代码"
+type = "likert"
+points = 5
+weight = 1.0
+score = 3
+rationale = "TestCase(AssertionMixin, AuthMixin, TemplateMixin) 使用多继承 Mixin 组合模式，继承链清晰合理，这是 Python Mixin 的标准用法。ApplicationSetup、DatabaseSetup、ViewSetup 等辅助类保持简单独立，无不必要的继承。但 XHRTestClient 采用组合模式（self._client = client），未继承 FlaskClient 或其他 Flask 测试类，缺少应有的继承关系。因此需要手动代理 7 个 HTTP 方法（get/post/put/patch/delete/head/options）和 session_transaction，共约 30 行代理代码来补充组合对象的能力。如继承 FlaskClient，这些代理代码完全不需要。部分类缺少应有的继承关系是主要扣分点。"
